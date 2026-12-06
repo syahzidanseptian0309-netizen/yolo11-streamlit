@@ -1,13 +1,8 @@
-
 import streamlit as st
 from ultralytics import YOLO
 from PIL import Image
 from collections import Counter
 import os
-
-# ==============================
-# KONFIGURASI DASHBOARD
-# ==============================
 
 st.set_page_config(
     page_title="YOLO11 TBS Detection",
@@ -18,40 +13,28 @@ st.set_page_config(
 st.title("🌴 YOLO11 TBS Detection & Counting")
 st.write("Dashboard Deteksi dan Penghitungan Tandan Buah Segar Kelapa Sawit")
 
-# ==============================
-# DAFTAR MODEL
-# ==============================
-
+# Daftar model
 MODEL_PATHS = {
-    "YOLO11n": ["yolov11n.pt", "models/yolov11n.pt"],
-    "YOLO11s": ["yolov11s.pt", "models/yolov11s.pt"],
-    "YOLO11m": ["yolov11m.pt", "models/yolov11m.pt"]
+    "YOLO11n": "yolov11n.pt",
+    "YOLO11s": "yolov11s.pt",
+    "YOLO11m": "yolov11m.pt"
 }
 
-available_models = {}
-
-for model_name, paths in MODEL_PATHS.items():
-    for path in paths:
-        if os.path.exists(path):
-            available_models[model_name] = path
-            break
+available_models = {
+    name: path
+    for name, path in MODEL_PATHS.items()
+    if os.path.isfile(path)
+}
 
 if not available_models:
-    st.error("Tidak ada model YOLO yang ditemukan. Periksa file model di repository.")
+    st.error("File model YOLO tidak ditemukan.")
     st.stop()
-
-# ==============================
-# LOAD MODEL
-# ==============================
 
 @st.cache_resource
 def load_model(model_path):
     return YOLO(model_path)
 
-# ==============================
-# SIDEBAR
-# ==============================
-
+# Sidebar
 st.sidebar.header("⚙️ Pengaturan Deteksi")
 
 selected_model = st.sidebar.selectbox(
@@ -61,29 +44,20 @@ selected_model = st.sidebar.selectbox(
 
 confidence = st.sidebar.slider(
     "Confidence Threshold",
-    min_value=0.1,
-    max_value=1.0,
-    value=0.25,
-    step=0.05
+    0.1, 1.0, 0.25, 0.05
 )
 
-st.sidebar.info(
-    "Pilih model dan atur tingkat confidence sebelum melakukan deteksi."
-)
+st.sidebar.success(f"{len(available_models)} model tersedia")
 
-# ==============================
-# UPLOAD GAMBAR
-# ==============================
-
+# Upload gambar
 st.subheader("📷 Upload Gambar TBS")
 
 uploaded_file = st.file_uploader(
-    "Masukkan gambar untuk dideteksi",
+    "Pilih gambar TBS",
     type=["jpg", "jpeg", "png"]
 )
 
-if uploaded_file is not None:
-
+if uploaded_file:
     image = Image.open(uploaded_file).convert("RGB")
 
     col1, col2 = st.columns(2)
@@ -94,18 +68,18 @@ if uploaded_file is not None:
 
     if st.button("🔍 Mulai Deteksi", type="primary"):
 
-        with st.spinner("Model sedang melakukan deteksi..."):
+        try:
+            with st.spinner("Sedang melakukan deteksi..."):
 
-            model_path = available_models[selected_model]
-            model = load_model(model_path)
+                model = load_model(available_models[selected_model])
 
-            results = model.predict(
-                image,
-                conf=confidence
-            )
+                result = model.predict(
+                    image,
+                    conf=confidence,
+                    verbose=False
+                )[0]
 
-            result = results[0]
-            annotated_image = result.plot()
+                annotated_image = result.plot()
 
             with col2:
                 st.subheader("Hasil Deteksi")
@@ -114,29 +88,13 @@ if uploaded_file is not None:
                     use_container_width=True
                 )
 
-            # ==============================
-            # PERHITUNGAN OBJEK
-            # ==============================
+            counts = Counter()
 
             if result.boxes is not None and len(result.boxes) > 0:
-
                 class_ids = result.boxes.cls.cpu().numpy().astype(int)
 
-                class_names = [
-                    result.names[class_id]
-                    for class_id in class_ids
-                ]
-
-                counts = Counter(class_names)
-                total_objects = len(class_ids)
-
-            else:
-                counts = Counter()
-                total_objects = 0
-
-            # ==============================
-            # HASIL DASHBOARD
-            # ==============================
+                for class_id in class_ids:
+                    counts[result.names[class_id]] += 1
 
             st.divider()
             st.subheader("📊 Hasil Perhitungan")
@@ -144,7 +102,7 @@ if uploaded_file is not None:
             metric1, metric2 = st.columns(2)
 
             with metric1:
-                st.metric("Total Objek Terdeteksi", total_objects)
+                st.metric("Total Objek", sum(counts.values()))
 
             with metric2:
                 st.metric("Model Digunakan", selected_model)
@@ -163,4 +121,7 @@ if uploaded_file is not None:
             else:
                 st.warning("Tidak ada objek yang terdeteksi.")
 
-            st.success("Proses deteksi selesai!")
+            st.success("Deteksi berhasil diselesaikan!")
+
+        except Exception as e:
+            st.error(f"Terjadi kesalahan saat deteksi: {e}")
